@@ -1,0 +1,45 @@
+generator client {
+  provider      = "prisma-client-js"
+  // "native" for local dev; the musl/openssl-3 target is what the Alpine
+  // Docker runtime needs, otherwise Prisma can't find its query engine.
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model QrCode {
+  id        String   @id @default(cuid())
+  slug      String   @unique // the /r/:slug short code — the load-bearing constraint
+  title     String
+  targetUrl String   @db.Text // editable destination; Text so long URLs aren't index-limited
+  active    Boolean  @default(true)
+
+  // QR styling (re-rendered client-side from these fields; the image is never stored)
+  fgColor  String  @default("#000000")
+  bgColor  String  @default("#ffffff")
+  dotStyle String  @default("square")
+  logoPath String? // relative filename under /uploads, null when no logo
+
+  scanCount Int      @default(0) // denormalized counter to avoid COUNT(*) in the list view
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  scans Scan[]
+
+  @@index([createdAt])
+}
+
+model Scan {
+  id        String   @id @default(cuid())
+  qrCodeId  String
+  qrCode    QrCode   @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  userAgent String?  @db.Text
+  referrer  String?  @db.Text
+  ip        String? // stored as string to support IPv6
+
+  @@index([qrCodeId, createdAt])
+}

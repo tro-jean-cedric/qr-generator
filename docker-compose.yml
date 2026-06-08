@@ -1,0 +1,48 @@
+services:
+  db:
+    image: mysql:8
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-qrgen}
+      MYSQL_USER: ${MYSQL_USER:-qrgen}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-changeme}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-changeme-root}
+    # IMPORTANT: the VPS already runs MySQL on host port 3306, so this container
+    # is deliberately NOT published on 3306. The web service reaches it over the
+    # internal compose network as "db:3306". To inspect this DB from the host,
+    # uncomment the mapping below to publish it on a non-conflicting port:
+    # ports:
+    #   - "3307:3306"
+    volumes:
+      # MySQL data is stored in a local ./.database folder (bind mount).
+      - ./.database:/var/lib/mysql
+    healthcheck:
+      test:
+        ['CMD', 'mysqladmin', 'ping', '-h', 'localhost', '-p${MYSQL_ROOT_PASSWORD:-changeme-root}']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Talks to the db service over the internal network (host MySQL untouched).
+      DATABASE_URL: 'mysql://${MYSQL_USER:-qrgen}:${MYSQL_PASSWORD:-changeme}@db:3306/${MYSQL_DATABASE:-qrgen}'
+      SESSION_SECRET: ${SESSION_SECRET}
+      APP_PASSWORD_HASH: ${APP_PASSWORD_HASH}
+      # Public origin embedded in every QR — set to your real HTTPS origin.
+      NEXT_PUBLIC_BASE_URL: ${NEXT_PUBLIC_BASE_URL}
+      MAX_LOGO_BYTES: ${MAX_LOGO_BYTES:-512000}
+    ports:
+      # Bound to localhost by default so only the reverse proxy (nginx) can reach
+      # the app. Set BIND_HOST=0.0.0.0 for direct/LAN access (e.g. local dev).
+      - '${BIND_HOST:-127.0.0.1}:${WEB_PORT:-3000}:3000'
+    volumes:
+      - uploads:/app/uploads
+
+volumes:
+  uploads:
